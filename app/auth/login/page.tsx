@@ -3,8 +3,8 @@
 import AppButton from '@/components/global/app-button';
 import AppInputField from '@/components/global/app-input';
 import AuthLayout from '@/components/layout/auth-layout';
-import { ListCheck, ListChecks, LucideListChecks } from 'lucide-react';
-import Image from 'next/image';
+import { useLoginMutation } from '@/lib/features/auth/queries';
+import { LucideListChecks } from 'lucide-react';
 import Link from 'next/link';
 import React, { useState } from 'react';
 
@@ -14,22 +14,23 @@ export default function LoginPage() {
         password: '',
     });
 
-    const [isLoading, setIsLoading] = useState(false);
+    // 1. Initialisation du hook TanStack Query
+    const loginMutation = useLoginMutation();
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const { name, value } = e.target;
-        setFormData((prev) => ({ ...prev, [name]: value }));
+        // Correction : On utilise id à la place de name pour correspondre à tes AppInputField
+        const { id, value } = e.target;
+        setFormData((prev) => ({ ...prev, [id]: value }));
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
+    const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        setIsLoading(true);
-
-        // Connexion avec ton backend NestJS
-        console.log('Connexion Stask :', formData);
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-
-        setIsLoading(false);
+        
+        // 2. Déclenchement de la mutation TanStack avec les identifiants
+        loginMutation.mutate({
+            email: formData.email,
+            password: formData.password
+        });
     };
 
     return (
@@ -38,12 +39,19 @@ export default function LoginPage() {
             <div className="flex flex-col items-center mb-7">
                 <div className="flex items-center gap-2.5 mb-8">
                     <div className="border-[1.5px] border-black rounded-lg p-1.5 flex items-center justify-center">
-                        <LucideListChecks/>
+                        <LucideListChecks />
                     </div>
                     <span className="text-[22px] font-semibold text-black tracking-tight">Stask</span>
                 </div>
-                <h1 className="text-24px font-semibold text-black">Sign in to account</h1>
+                <h1 className="text-[24px] font-semibold text-black">Sign in to account</h1>
             </div>
+
+            {/* Affichage d'une erreur si la mutation échoue */}
+            {loginMutation.isError && (
+                <div className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded-lg font-medium text-left">
+                    {(loginMutation.error as any)?.response?.data?.error || "Identifiants invalides ou erreur serveur."}
+                </div>
+            )}
 
             {/* Formulaire de connexion */}
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -55,6 +63,7 @@ export default function LoginPage() {
                     value={formData.email}
                     onChange={handleChange}
                     required
+                    disabled={loginMutation.isPending} // Bloque le champ pendant le chargement
                 />
 
                 <div className="flex flex-col gap-1.5">
@@ -66,9 +75,10 @@ export default function LoginPage() {
                         value={formData.password}
                         onChange={handleChange}
                         required
+                        disabled={loginMutation.isPending} // Bloque le champ pendant le chargement
                     />
                     
-                    {/* Lien Mot de passe oublié placé juste en dessous de l'input password */}
+                    {/* Lien Mot de passe oublié */}
                     <div className="text-left font-semibold mt-0.5">
                         <Link 
                             href="/forgot-password" 
@@ -79,7 +89,8 @@ export default function LoginPage() {
                     </div>
                 </div>
 
-                <AppButton type="submit" isLoading={isLoading}>
+                {/* 3. Utilisation de l'état isLoading natif de TanStack Query */}
+                <AppButton type="submit" isLoading={loginMutation.isPending}>
                     Sign in
                 </AppButton>
             </form>
