@@ -3,6 +3,7 @@ import { Geist, Geist_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 import Providers from "./providers";
+import { Toaster } from "sonner";
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans' });
 
@@ -33,7 +34,16 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col"><Providers>
         {children}
-      </Providers></body>
+      </Providers>
+
+      <Toaster position="top-center" richColors className="h-14" toastOptions={{
+          classNames: {
+            success: "bg-green-600 text-white border-green-700",
+            error: "bg-red-600 text-white border-red-700",
+          },
+        }} />
+      
+      </body>
     </html>
   );
 }

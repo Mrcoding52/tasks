@@ -5,39 +5,55 @@ interface RetryAxiosRequestConfig extends AxiosRequestConfig {
   _retry?: boolean;
 }
 
+let accessTokenMemory: string | null = null;
+
+export const setAccessToken = (token: string | null) => {
+  accessTokenMemory = token;
+};
+
 const api = axios.create({
-  baseURL: "/api", // Pointe vers tes Route Handlers Next.js locales
-  withCredentials: true, // Crucial pour envoyer automatiquement les cookies HttpOnly
+  baseURL: process.env.NEXT_PUBLIC_API_URL,
   headers: {
     "Content-Type": "application/json",
   },
 });
 
 // ==========================
-// REQUEST INTERCEPTOR
+// 🛡️ REQUEST INTERCEPTOR
 // ==========================
 api.interceptors.request.use((config) => {
+  const isLocalAuth = config.url?.startsWith("/api/auth") || config.url?.startsWith("api/auth");
+
+  if (isLocalAuth) {
+    config.withCredentials = true;
+    config.baseURL = ""; 
+  } else if (accessTokenMemory) {
+    config.headers.Authorization = `Bearer ${accessTokenMemory}`;
+  }
+
   return config;
 });
 
 // ==========================
-// RESPONSE INTERCEPTOR
+// 🔄 RESPONSE INTERCEPTOR
 // ==========================
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (response.data && response.data.accessToken) {
+      setAccessToken(response.data.accessToken);
+    }
+    return response;
+  },
   async (error: AxiosError) => {
     const originalRequest = error.config as RetryAxiosRequestConfig;
-
     if (!originalRequest) return Promise.reject(error);
 
-    // On normalise l'URL pour éviter les problèmes de slashs
     const url = originalRequest.url || "";
-
-    const isRefreshCall = url.includes("/auth/refresh");
+    const isRefreshCall = url.includes("/auth/refresh-token") || url.includes("/auth/refresh");
     const isAuthCall =
       url.includes("/auth/login") ||
       url.includes("/auth/register") ||
-      url.includes("/auth/logout"); 
+      url.includes("/auth/logout");
 
     // ==========================
     // 🔁 1. TOKEN EXPIRED (401)
@@ -51,14 +67,22 @@ api.interceptors.response.use(
       originalRequest._retry = true;
 
       try {
-        // On utilise l'instance axios de base pour ne pas boucler sur l'intercepteur
-        // On tape bien sur la route locale Next.js
-        await axios.post("/api/auth/refresh", {}, { withCredentials: true });
-        
-        // On rejoue la requête initiale modifiée
+        const response = await axios.create().post<{ accessToken: string }>(
+          "/api/auth/refresh-token", 
+          {},
+          { withCredentials: true }
+        );
+
+        const newAccessToken = response.data.accessToken;
+        setAccessToken(newAccessToken);
+
+        if (originalRequest.headers) {
+          originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+        }
+
+        // 🎯 FIX CRUCIAL : On renvoie directement la requête et on bloque l'exécution ici !
         return api(originalRequest);
       } catch (refreshError) {
-        // Si le refresh échoue, le refresh token dans le cookie est mort -> Déconnexion directe
         await handleAuthFailure();
         return Promise.reject(refreshError);
       }
@@ -67,14 +91,15 @@ api.interceptors.response.use(
     // ==========================
     // 🚫 2. GLOBAL FAIL SAFE (401 / 403)
     // ==========================
-    // 🔥 AJOUT DE LA SÉCURITÉ : On n'exécute le fail-safe QUE si la requête a DÉJÀ subi un _retry.
-    // Cela évite de déconnecter l'utilisateur avant même d'avoir tenté le refresh.
+    // 🎯 FIX CRUCIAL : On vérifie que originalRequest._retry n'est pas activé 
+    // ou que la requête relancée n'a pas échoué à nouveau.
     if (
       (error.response?.status === 401 || error.response?.status === 403) &&
-      !isAuthCall && 
+      !isAuthCall &&
       !isRefreshCall &&
-      originalRequest._retry // <-- Sécurité cruciale ici
+      originalRequest._retry === true // Signifie que la SECONDE tentative a aussi échoué
     ) {
+      // Si on arrive ici, c'est que le token fraîchement récupéré a lui aussi été rejeté
       await handleAuthFailure();
     }
 
@@ -82,7 +107,6 @@ api.interceptors.response.use(
   },
 );
 
-// Flag pour éviter les redirections et appels de déconnexion multiples en parallèle
 let isDisconnecting = false;
 
 // ==========================
@@ -92,20 +116,18 @@ async function handleAuthFailure() {
   if (isDisconnecting) return;
   isDisconnecting = true;
 
+  setAccessToken(null);
+
   try {
-    // Appelle la route de déconnexion locale pour détruire les cookies.
-    // On utilise axios de base pour éviter que le 401 du logout ne re-déclenche l'intercepteur.
-    await axios.post("/api/auth/logout", {}, { withCredentials: true });
+    await axios.create().post("/api/auth/logout", {}, { withCredentials: true });
   } catch (_) {
-    // ignore : Si le serveur est inaccessible ou déjà expiré, on passe à la suite
+    // ignore
   }
 
-  // Nettoyage du cache TanStack Query
   queryClient.clear();
 
-  // Redirection côté client
   if (typeof window !== "undefined") {
-    window.location.href = "/login";
+    window.location.href = "/auth/login";
   }
 }
 

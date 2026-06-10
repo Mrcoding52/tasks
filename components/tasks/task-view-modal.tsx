@@ -2,30 +2,47 @@
 
 import React, { useEffect } from 'react';
 import { Calendar, User, Clock, ChevronDown } from 'lucide-react';
+import { useUser } from '@/lib/features/user/queries';
 
-export type TaskStatus = 'in-pending' | 'in-progress' | 'completed' | 'cancelled';
+// ==========================================
+// CONFIGURATION ET TYPAGES (Alignés Backend)
+// ==========================================
+export type TodoStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled' | 'overdue';
 
+// 🎯 Interface synchronisée à 100% avec l'objet Todo réel de la liste
 interface TaskModalProps {
     isOpen: boolean;
     onClose: () => void;
     task: {
+        id: string;
+        ownerId: string;
         title: string;
-        status: TaskStatus;
-        date: string;
-        assignee: string;
-        time: string;
         description?: string;
+        startDate: string;
+        startTime: string;
+        endDate: string;
+        endTime: string;
+        status: TodoStatus;
+        workerId: string; // Mis à jour ici pour éviter l'erreur de propriété
+        createdAt: string;
+        updatedAt: string;
     } | null;
 }
 
-const STATUS_STYLES: Record<TaskStatus, { label: string; bg: string; text: string }> = {
-    'in-pending': { label: 'In pending', bg: 'bg-[#F1F1F1]', text: 'text-[#7A7A7A]' },
-    'in-progress': { label: 'In progress', bg: 'bg-[#F2F9FF]', text: 'text-[#0091FF]' },
+const STATUS_STYLES: Record<TodoStatus, { label: string; bg: string; text: string }> = {
+    'pending': { label: 'Pending', bg: 'bg-[#F1F1F1]', text: 'text-[#7A7A7A]' },
+    'in_progress': { label: 'In progress', bg: 'bg-[#F2F9FF]', text: 'text-[#0091FF]' },
     'completed': { label: 'Completed', bg: 'bg-[#EDFDF0]', text: 'text-[#00D622]' },
     'cancelled': { label: 'Cancelled', bg: 'bg-[#FDF0F1]', text: 'text-[#FF3B30]' },
+    'overdue': { label: 'Overdue', bg: 'bg-[#FFF0F0]', text: 'text-[#FF3B30]' },
 };
 
 export default function TaskModal({ isOpen, onClose, task }: TaskModalProps) {
+
+    // 🎯 FIX CRUCIAL 1 : On appelle TOUJOURS useUser tout en haut du composant.
+    // Si task est null, on passe une chaîne vide "" pour désactiver proprement ou gérer l'appel sans crasher.
+    const { data: workerUser, isLoading: isWorkerLoading } = useUser(task?.workerId || "");
+
     // Bloquer le scroll du background quand le modal est ouvert
     useEffect(() => {
         if (isOpen) {
@@ -36,19 +53,36 @@ export default function TaskModal({ isOpen, onClose, task }: TaskModalProps) {
         return () => { document.body.style.overflow = 'unset'; };
     }, [isOpen]);
 
+    // 🎯 Les hooks ont tous été appelés, on peut maintenant faire le return précoce de sécurité
     if (!isOpen || !task) return null;
 
-    const style = STATUS_STYLES[task.status];
+    const style = STATUS_STYLES[task.status] || STATUS_STYLES['pending'];
+
+    // Extraction et formatage du nom complet du collaborateur
+    let displayAssignee = 'Non assigné';
+    if (isWorkerLoading) {
+        displayAssignee = 'Chargement...';
+    } else if (workerUser) {
+        const firstName = workerUser.firstname || '';
+        const name = workerUser.lastname|| '';
+        displayAssignee = `${firstName} ${name}`.trim() || 'Utilisateur sans nom';
+    }
+
+    // 🎯 FIX 2 : Exploitation des vrais champs DTO pour la cohérence visuelle avec la Card
+    const displayDate = task.startDate ? new Date(task.startDate).toLocaleDateString('fr-FR') : 'Pas de date';
+    const displayTime = task.startTime && task.endTime
+        ? `${task.startTime} - ${task.endTime}`
+        : task.startTime || '10:00 AM - 4:00 PM';
 
     return (
         /* OVERLAY : Gère l'arrière-plan flouté sombre et le centrage sur desktop */
-        <div 
+        <div
             onClick={onClose} /* Fermeture au clic sur l'espace vide */
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] transition-all"
         >
             {/* CONTENEUR DU MODAL */}
-            <div 
-                onClick={(e) => e.stopPropagation()} /* Empêche la fermeture quand on clique à l'intérieur du modal */
+            <div
+                onClick={(e) => e.stopPropagation()} /* Empêche la fermeture quand on clique à l'intérieur */
                 className="
                     bg-white flex flex-col justify-between font-sans antialiased box-border
                     w-full h-full p-6 /* Mobile : Plein écran */
@@ -57,13 +91,13 @@ export default function TaskModal({ isOpen, onClose, task }: TaskModalProps) {
             >
                 {/* BLOC SUPÉRIEUR (CONTENU) */}
                 <div className="flex flex-col w-full flex-1">
-                    
+
                     {/* TITRE & BADGE STATUS */}
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-6 w-full">
                         <h2 className="text-[20px] font-semibold text-gray-800 tracking-tight leading-snug text-left max-w-[70%]">
                             {task.title}
                         </h2>
-                        
+
                         {/* Status Select Badge */}
                         <div className={`flex items-center justify-between px-3 h-8 rounded-[10px] cursor-pointer ${style.bg} transition-all active:opacity-80 shrink-0 gap-2 w-fit`}>
                             <span className={`text-[12px] font-semibold ${style.text}`}>
@@ -77,24 +111,22 @@ export default function TaskModal({ isOpen, onClose, task }: TaskModalProps) {
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-3 mb-6 text-[#9A9A9A] w-full text-left">
                         <div className="flex items-center gap-1.5 text-[12px] font-medium">
                             <Calendar className="w-4 h-4 stroke-[2]" />
-                            <span>{task.date}</span>
+                            <span>{displayDate}</span>
                         </div>
                         <div className="flex items-center gap-1.5 text-[12px] font-medium">
                             <User className="w-4 h-4 stroke-[2]" />
-                            <span>{task.assignee}</span>
+                            <span>{displayAssignee}</span>
                         </div>
                         <div className="flex items-center gap-1.5 text-[12px] font-medium">
                             <Clock className="w-4 h-4 stroke-[2]" />
-                            <span>{task.time}</span>
+                            <span>{displayTime}</span>
                         </div>
                     </div>
 
                     {/* TEXTE DE DESCRIPTION */}
                     <div className="w-full text-left overflow-y-auto max-h-[40vh] pr-1">
                         <p className="text-[13px] md:text-[14px] text-[#666666] leading-relaxed font-normal">
-                            {task.description || (
-                                "Lorem Ipsum is simply dummy text of the printing and typesetting industry. Lorem Ipsum has been the industry's standard dummy text ever since the 1500s, when an unknown printer took a galley of type and scrambled it to make a type specimen book. It has survived not only five centuries."
-                            )}
+                            {task.description || "Aucune description fournie pour cette tâche."}
                         </p>
                     </div>
                 </div>

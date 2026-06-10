@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import AppInputField from '../global/app-input';
 import AppButton from '../global/app-button';
+import { useUsers } from '@/lib/features/user/queries'; // Liaison avec tes vrais utilisateurs
 
 export interface TaskFormPayload {
     title: string;
@@ -18,41 +19,33 @@ export interface TaskFormPayload {
 interface TaskFormModalProps {
     isOpen: boolean;
     onClose: () => void;
-    // Si initialData est fourni -> Mode Modification. Si null -> Mode Ajout.
     initialData: (TaskFormPayload & { id?: string }) | null;
     onSubmit: (data: TaskFormPayload) => void;
     isLoading?: boolean;
 }
 
-// Liste fictive d'utilisateurs pour le select "Assign to user" (À l'étape suivante, on pourra la lier à ton API)
-const MOCK_USERS = [
-    { id: '1', name: 'Jospin DONOU' },
-    { id: '2', name: 'Euris AHNONSI' },
-    { id: '3', name: 'Worker Team' }
-];
-
 export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, isLoading = false }: TaskFormModalProps) {
     const isEditMode = !!initialData;
+    const { data: databaseUsers } = useUsers(); // Chargement dynamique des workers de l'équipe
 
     const [formData, setFormData] = useState<TaskFormPayload>({
         title: '',
         description: '',
-        status: 'Pending',
-        startDate: '12 Mars 2026',
-        startTime: '12:12',
-        endDate: '14 Mars 2026',
-        endTime: '14:12',
-        assignedTo: 'Jospin DONOU'
+        status: 'pending', // Alignement en minuscules avec TodoStatus
+        startDate: '',
+        startTime: '',
+        endDate: '',
+        endTime: '',
+        assignedTo: ''
     });
 
-    // Synchronisation de l'état local avec les données transmises (création ou modification)
     useEffect(() => {
         if (isOpen) {
             if (initialData) {
                 setFormData({
                     title: initialData.title || '',
                     description: initialData.description || '',
-                    status: initialData.status || 'Pending',
+                    status: initialData.status || 'pending',
                     startDate: initialData.startDate || '',
                     startTime: initialData.startTime || '',
                     endDate: initialData.endDate || '',
@@ -60,11 +53,10 @@ export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, 
                     assignedTo: initialData.assignedTo || ''
                 });
             } else {
-                // Reset par défaut pour le mode Ajout
                 setFormData({
                     title: '',
                     description: '',
-                    status: 'Pending',
+                    status: 'pending',
                     startDate: '',
                     startTime: '',
                     endDate: '',
@@ -92,31 +84,20 @@ export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, 
     };
 
     return (
-        /* OVERLAY GLOBAL (Fermeture au clic sur le vide) */
         <div 
             onClick={onClose}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-0 md:p-4 transition-all"
         >
-            {/* BOÎTE DU MODAL */}
             <div 
-                onClick={(e) => e.stopPropagation()} /* Protection anti-clôture */
-                className="
-                    bg-white flex flex-col justify-between font-sans antialiased box-border w-full h-full p-5
-                    md:w-[580px] md:h-auto md:max-h-[90vh] md:rounded-[24px] md:shadow-xl md:p-8
-                "
+                onClick={(e) => e.stopPropagation()} 
+                className="bg-white flex flex-col justify-between font-sans antialiased box-border w-full h-full p-5 md:w-[580px] md:h-auto md:max-h-[90vh] md:rounded-[24px] md:shadow-xl md:p-8"
             >
-                {/* BLOC SUPÉRIEUR : EN-TÊTE & CONTENU DU FORMULAIRE */}
                 <div className="flex flex-col w-full flex-1 overflow-y-auto pr-1">
-                    
-                    {/* TITRE DYNAMIQUE */}
                     <h2 className="text-[18px] md:text-[20px] font-bold text-black tracking-tight text-left mb-6 shrink-0">
                         {isEditMode ? 'Update a task' : 'Create a task'}
                     </h2>
 
-                    {/* FORMULAIRE */}
                     <form id="task-modal-form" onSubmit={handleFormSubmit} className="flex flex-col gap-4 w-full text-left">
-                        
-                        {/* Title */}
                         <AppInputField
                             id="title"
                             label="Title"
@@ -127,23 +108,20 @@ export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, 
                             disabled={isLoading}
                         />
 
-                        {/* Description (Textarea stylisé à la main harmonisé avec tes inputs) */}
                         <div className="flex flex-col gap-1.5 w-full">
-                            <label htmlFor="description" className="text-[13px] font-semibold text-gray-700">
-                                Description
-                            </label>
+                            <label htmlFor="description" className="text-[13px] font-semibold text-gray-700">Description</label>
                             <textarea
                                 id="description"
                                 placeholder="Add task description"
                                 value={formData.description}
                                 onChange={handleChange}
                                 rows={3}
-                                className="w-full px-3.5 py-2.5 bg-[#F4F4F4] rounded-[10px] text-[14px] text-black font-medium border border-transparent focus:border-AQUA-500 focus:bg-white outline-none transition-all resize-none"
+                                className="w-full px-3.5 py-2.5 bg-[#F4F4F4] rounded-[10px] text-[14px] text-black font-medium border border-transparent focus:border-blue-500 focus:bg-white outline-none transition-all resize-none"
                                 disabled={isLoading}
                             />
                         </div>
 
-                        {/* Status Select */}
+                        {/* Status Select : Clés calquées sur TodoStatus */}
                         <div className="flex flex-col gap-1.5 w-full">
                             <label htmlFor="status" className="text-[13px] font-semibold text-gray-700">
                                 Status <span className="text-red-500">*</span>
@@ -153,14 +131,15 @@ export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, 
                                     id="status"
                                     value={formData.status}
                                     onChange={handleChange}
-                                    className="w-full h-11 px-3.5 bg-[#F4F4F4] rounded-[10px] text-[14px] text-black font-medium border border-transparent focus:border-AQUA-500 focus:bg-white outline-none transition-all appearance-none cursor-pointer"
+                                    className="w-full h-11 px-3.5 bg-[#F4F4F4] rounded-[10px] text-[14px] text-black font-medium border border-transparent focus:border-blue-500 focus:bg-white outline-none transition-all appearance-none cursor-pointer"
                                     required
                                     disabled={isLoading}
                                 >
-                                    <option value="Pending">Pending</option>
-                                    <option value="In progress">In progress</option>
-                                    <option value="Completed">Completed</option>
-                                    <option value="Cancelled">Cancelled</option>
+                                    <option value="pending">Pending</option>
+                                    <option value="in_progress">In progress</option>
+                                    <option value="completed">Completed</option>
+                                    <option value="cancelled">Cancelled</option>
+                                    <option value="overdue">Overdue</option>
                                 </select>
                                 <div className="absolute inset-y-0 right-3.5 flex items-center pointer-events-none text-gray-500">
                                     <svg width="12" height="8" viewBox="0 0 12 8" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -170,12 +149,11 @@ export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, 
                             </div>
                         </div>
 
-                        {/* Start Date & Start Time */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full">
                             <AppInputField
                                 id="startDate"
                                 label="Start date"
-                                placeholder="Select start date"
+                                placeholder="2026-06-15"
                                 value={formData.startDate}
                                 onChange={handleChange}
                                 required
@@ -192,12 +170,11 @@ export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, 
                             />
                         </div>
 
-                        {/* End Date & End Time */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full">
                             <AppInputField
                                 id="endDate"
                                 label="End date"
-                                placeholder="Select end date"
+                                placeholder="2026-06-17"
                                 value={formData.endDate}
                                 onChange={handleChange}
                                 required
@@ -214,22 +191,22 @@ export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, 
                             />
                         </div>
 
-                        {/* Assign to user Select */}
+                        {/* Remplacement des Mock Users par les données réelles du service useUsers */}
                         <div className="flex flex-col gap-1.5 w-full mb-2">
-                            <label htmlFor="assignedTo" className="text-[13px] font-semibold text-gray-700">
-                                Assign to user
-                            </label>
+                            <label htmlFor="assignedTo" className="text-[13px] font-semibold text-gray-700">Assign to user</label>
                             <div className="relative w-full">
                                 <select
                                     id="assignedTo"
                                     value={formData.assignedTo}
                                     onChange={handleChange}
-                                    className="w-full h-11 px-3.5 bg-[#F4F4F4] rounded-[10px] text-[14px] text-black font-medium border border-transparent focus:border-AQUA-500 focus:bg-white outline-none transition-all appearance-none cursor-pointer"
+                                    className="w-full h-11 px-3.5 bg-[#F4F4F4] rounded-[10px] text-[14px] text-black font-medium border border-transparent focus:border-blue-500 focus:bg-white outline-none transition-all appearance-none cursor-pointer"
                                     disabled={isLoading}
                                 >
                                     <option value="">Select a user</option>
-                                    {MOCK_USERS.map((user) => (
-                                        <option key={user.id} value={user.name}>{user.name}</option>
+                                    {databaseUsers?.map((u: any) => (
+                                        <option key={u.id} value={u.id}>
+                                            {`${u.firstname || ''} ${u.fullname || u.name || ''}`.trim()}
+                                        </option>
                                     ))}
                                 </select>
                                 <div className="absolute inset-y-0 right-3.5 flex items-center pointer-events-none text-gray-500">
@@ -242,7 +219,6 @@ export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, 
                     </form>
                 </div>
 
-                {/* BLOC INFÉRIEUR : BOUTONS D'ACTION ACTIONS (Juxtaposés comme sur l'image) */}
                 <div className="flex items-center gap-3 pt-6 w-full bg-white border-t border-transparent shrink-0">
                     <button
                         type="button"
@@ -252,7 +228,6 @@ export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, 
                     >
                         Cancel
                     </button>
-
                     <AppButton
                         type="submit"
                         form="task-modal-form"
@@ -262,7 +237,6 @@ export default function TaskFormModal({ isOpen, onClose, initialData, onSubmit, 
                         {isEditMode ? 'Update a task' : 'Create a task'}
                     </AppButton>
                 </div>
-
             </div>
         </div>
     );
